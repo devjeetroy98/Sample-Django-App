@@ -1,4 +1,6 @@
 from django.http import HttpResponse
+from django.shortcuts import render, redirect
+
 from .service import createAuthorService, createTodoService, updateTodoService, getAllTodosService, getAllTodosByAuthorService, getOneTodoService
 import json
 
@@ -10,7 +12,7 @@ def index(request):
     @params request: HttpRequest - The HTTP request object
     @return HttpResponse - A welcome message
     """
-    return HttpResponse("Welcome to the Todo API!")
+    return render(request, "todo/index.html");
 
 def getHealthStatus(request):
     """
@@ -120,23 +122,46 @@ def createTodo(request):
              or error message with appropriate status code (400 for missing fields, 404 for author not found, 405 for wrong method)
     """
     if request.method == "POST":
-        data = json.loads(request.body)
+        # Handle both JSON and form data
+        is_json = request.content_type == "application/json"
+        
+        if is_json:
+            try:
+                data = json.loads(request.body.decode('utf-8'))
+            except json.JSONDecodeError:
+                return HttpResponse("Invalid JSON format.", status=400)
+        else:
+            # Handle form data from HTML form submission
+            data = request.POST
+        
         todo_title = data.get("todo_title")
         todo_description = data.get("todo_description")
-        author_id = data.get("author_id")
+        author_id = data.get("author_id") or 3
+        
         if todo_title and todo_description and author_id:
             todo = createTodoService(todo_title, todo_description, author_id)
             if todo:
-                return HttpResponse(json.dumps({
-                    "id": todo.id,
-                    "todo_title": todo.todo_title,
-                    "todo_description": todo.todo_description,
-                    "created_at": todo.created_at.isoformat()
-                }), content_type="application/json", status=201)
+                if is_json:
+                    # Return JSON for API requests
+                    return HttpResponse(json.dumps({
+                        "id": todo.id,
+                        "todo_title": todo.todo_title,
+                        "todo_description": todo.todo_description,
+                        "created_at": todo.created_at.isoformat()
+                    }), content_type="application/json", status=201)
+                else:
+                    # Redirect to read page for form submissions
+                    return redirect("render_todo_read_page")
             else:
-                return HttpResponse("Author not found.", status=404)
+                if is_json:
+                    return HttpResponse("Author not found.", status=404)
+                else:
+                    return render(request, "todo/create_todo.html", {"error": "Author not found."})
         else:
-            return HttpResponse("All fields are required.", status=400)
+            if is_json:
+                return HttpResponse("All fields are required.", status=400)
+            else:
+                return render(request, "todo/create_todo.html", {"error": "All fields are required."})
 
 def updateTodo(request, todo_id):
     """
@@ -162,3 +187,22 @@ def updateTodo(request, todo_id):
             }), content_type="application/json", status=200)
         else:
             return HttpResponse("Todo not found.", status=404)
+        
+
+
+
+
+# TODO : Developing the view sections separately just for learning purposes.
+
+def renderTodoCreatePage(request):
+    return render(request, "todo/create_todo.html")
+
+def renderTodoReadPage(request):
+    todos = getAllTodosService()
+    todos_list = [{ 
+        "id": todo.id,
+        "todo_title": todo.todo_title,
+        "todo_description": todo.todo_description,
+        "created_at": todo.created_at.isoformat(),
+    } for todo in todos]
+    return render(request, "todo/read_todo.html", {"todos": todos_list})
